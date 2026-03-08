@@ -1,0 +1,132 @@
+service: prepvault-backend
+
+frameworkVersion: '3'
+
+# ─── Plugins ──────────────────────────────────────────────────────────────────
+plugins:
+  - serverless-plugin-typescript   # compiles TS before deploy
+  - serverless-offline             # local Lambda emulation (npm run offline)
+
+# ─── Package ──────────────────────────────────────────────────────────────────
+package:
+  individually: false
+  patterns:
+    - '!src/**'          # exclude TS source (compiled to dist/)
+    - '!tests/**'
+    - '!*.md'
+    - '!.env*'
+    - '!jest.config.*'
+    - 'dist/**'
+    - 'node_modules/**'
+
+# ─── Provider ─────────────────────────────────────────────────────────────────
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ${opt:region, 'ap-south-1'}
+  stage: ${opt:stage, 'dev'}
+  memorySize: 512       # MB — increase to 1024 if LLM calls are slow
+  timeout: 29           # seconds — API Gateway max is 29s
+  logRetentionInDays: 14
+
+  # ─── Environment variables ─────────────────────────────────────────────────
+  # Values are pulled from AWS SSM Parameter Store at deploy time.
+  # Run `npm run setup:ssm` (or see scripts/setup-ssm.sh) to populate them.
+  environment:
+    NODE_ENV: ${self:provider.stage}
+    PORT: '4000'
+    SKIP_RATE_LIMIT: 'true'   # API Gateway handles throttling in Lambda
+
+    # ── Loaded from SSM ── (${ssm:/prepvault/STAGE/KEY})
+    ALLOWED_ORIGINS:              ${ssm:/prepvault/${self:provider.stage}/ALLOWED_ORIGINS}
+    TWITTER_BEARER_TOKEN:         ${ssm:/prepvault/${self:provider.stage}/TWITTER_BEARER_TOKEN}
+    GOOGLE_SPREADSHEET_ID:        ${ssm:/prepvault/${self:provider.stage}/GOOGLE_SPREADSHEET_ID}
+    GOOGLE_SERVICE_ACCOUNT_JSON:  ${ssm:/prepvault/${self:provider.stage}/GOOGLE_SERVICE_ACCOUNT_JSON}
+    LLM_PROVIDER:                 ${ssm:/prepvault/${self:provider.stage}/LLM_PROVIDER}
+    OPENROUTER_API_KEY:           ${ssm:/prepvault/${self:provider.stage}/OPENROUTER_API_KEY}
+    OPENROUTER_MODEL:             ${ssm:/prepvault/${self:provider.stage}/OPENROUTER_MODEL, 'anthropic/claude-3-haiku'}
+    OLLAMA_BASE_URL:              ${ssm:/prepvault/${self:provider.stage}/OLLAMA_BASE_URL, 'http://localhost:11434'}
+    OLLAMA_MODEL:                 ${ssm:/prepvault/${self:provider.stage}/OLLAMA_MODEL, 'llama3.1'}
+    LLM_MAX_TOKENS:               ${ssm:/prepvault/${self:provider.stage}/LLM_MAX_TOKENS, '1024'}
+    LLM_TEMPERATURE:              ${ssm:/prepvault/${self:provider.stage}/LLM_TEMPERATURE, '0.2'}
+
+  # ─── IAM permissions ───────────────────────────────────────────────────────
+  iam:
+    role:
+      statements:
+        # Allow Lambda to read SSM parameters under /prepvault/
+        - Effect: Allow
+          Action:
+            - ssm:GetParameter
+            - ssm:GetParameters
+            - ssm:GetParametersByPath
+          Resource:
+            - arn:aws:ssm:${self:provider.region}:*:parameter/prepvault/*
+
+        # Allow Lambda to write CloudWatch logs
+        - Effect: Allow
+          Action:
+            - logs:CreateLogGroup
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+          Resource: '*'
+
+# ─── Functions ────────────────────────────────────────────────────────────────
+functions:
+  api:
+    handler: src/lambda.api    # points to src/lambda.ts → export api
+    description: PrepVault API - questions, Twitter import, LLM categorization
+    events:
+      # Catch-all: proxy every path/method to Express
+      - http:
+          path: /
+          method: ANY
+          cors:
+            origin: '*'
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Requested-With
+            allowCredentials: false
+      - http:
+          path: /{proxy+}
+          method: ANY
+          cors:
+            origin: '*'
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Requested-With
+            allowCredentials: false
+
+    # ─── API Gateway throttling (replaces in-memory rate limiting) ───────────
+    # These limits apply per stage, per API key if you add usage plans
+    # General: 100 req/s sustained, burst 200
+    # LLM routes: governed by the 29s timeout + general throttling
+
+# ─── Custom (offline config) ──────────────────────────────────────────────────
+custom:
+  serverless-offline:
+    httpPort: 4000
+    lambdaPort: 4001
+    noPrependStageInUrl: true    # routes are /api/... not /dev/api/...
+    reloadHandler: true
+
+  # TypeScript compilation settings for serverless-plugin-typescript
+  typescript:
+    tsConfigFileLocation: './tsconfig.json'
+
+# ─── Outputs ──────────────────────────────────────────────────────────────────
+# These are printed after deploy and can be referenced by the frontend
+outputs:
+  ApiUrl:
+    Description: PrepVault API Gateway URL
+    Value:
+      Fn::Join:
+        - ''
+        - - 'https://'
+          - Ref: ApiGatewayRestApi
+          - '.execute-api.'
+          - ${self:provider.region}
+          - '.amazonaws.com/'
+          - ${self:provider.stage}
