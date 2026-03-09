@@ -18,7 +18,7 @@
 set -euo pipefail
 
 STAGE="${STAGE:-dev}"
-REGION="${REGION:-us-east-1}"
+REGION="${REGION:-ap-south-1}"
 PREFIX="/prepvault/${STAGE}"
 
 echo "🔧  Setting up SSM parameters for stage=${STAGE} region=${REGION}"

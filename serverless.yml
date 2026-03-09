@@ -4,8 +4,9 @@ frameworkVersion: '3'
 
 # ─── Plugins ──────────────────────────────────────────────────────────────────
 plugins:
-  - serverless-plugin-typescript   # compiles TS before deploy
-  - serverless-offline             # local Lambda emulation (npm run offline)
+  # - serverless-plugin-typescript   # compiles TS before deploy
+  - serverless-offline 
+  - serverless-dotenv-plugin            # local Lambda emulation (npm run offline)
 
 # ─── Package ──────────────────────────────────────────────────────────────────
 package:
@@ -35,21 +36,20 @@ provider:
   environment:
     NODE_ENV: ${self:provider.stage}
     PORT: '4000'
-    SKIP_RATE_LIMIT: 'true'   # API Gateway handles throttling in Lambda
+    SKIP_RATE_LIMIT: 'true'
 
-    # ── Loaded from SSM ── (${ssm:/prepvault/STAGE/KEY})
-    ALLOWED_ORIGINS:              ${ssm:/prepvault/${self:provider.stage}/ALLOWED_ORIGINS}
-    TWITTER_BEARER_TOKEN:         ${ssm:/prepvault/${self:provider.stage}/TWITTER_BEARER_TOKEN}
-    GOOGLE_SPREADSHEET_ID:        ${ssm:/prepvault/${self:provider.stage}/GOOGLE_SPREADSHEET_ID}
-    GOOGLE_SERVICE_ACCOUNT_JSON:  ${ssm:/prepvault/${self:provider.stage}/GOOGLE_SERVICE_ACCOUNT_JSON}
-    LLM_PROVIDER:                 ${ssm:/prepvault/${self:provider.stage}/LLM_PROVIDER}
-    OPENROUTER_API_KEY:           ${ssm:/prepvault/${self:provider.stage}/OPENROUTER_API_KEY}
-    OPENROUTER_MODEL:             ${ssm:/prepvault/${self:provider.stage}/OPENROUTER_MODEL, 'anthropic/claude-3-haiku'}
-    OLLAMA_BASE_URL:              ${ssm:/prepvault/${self:provider.stage}/OLLAMA_BASE_URL, 'http://localhost:11434'}
-    OLLAMA_MODEL:                 ${ssm:/prepvault/${self:provider.stage}/OLLAMA_MODEL, 'llama3.1'}
-    LLM_MAX_TOKENS:               ${ssm:/prepvault/${self:provider.stage}/LLM_MAX_TOKENS, '1024'}
-    LLM_TEMPERATURE:              ${ssm:/prepvault/${self:provider.stage}/LLM_TEMPERATURE, '0.2'}
-
+    # Prefer .env locally, fallback to SSM in AWS
+    ALLOWED_ORIGINS: ${env:ALLOWED_ORIGINS, ssm:/prepvault/${self:provider.stage}/ALLOWED_ORIGINS}
+    TWITTER_BEARER_TOKEN: ${env:TWITTER_BEARER_TOKEN, ssm:/prepvault/${self:provider.stage}/TWITTER_BEARER_TOKEN}
+    GOOGLE_SPREADSHEET_ID: ${env:GOOGLE_SPREADSHEET_ID, ssm:/prepvault/${self:provider.stage}/GOOGLE_SPREADSHEET_ID}
+    GOOGLE_SERVICE_ACCOUNT_JSON: ${env:GOOGLE_SERVICE_ACCOUNT_JSON, ssm:/prepvault/${self:provider.stage}/GOOGLE_SERVICE_ACCOUNT_JSON}
+    LLM_PROVIDER: ${env:LLM_PROVIDER, ssm:/prepvault/${self:provider.stage}/LLM_PROVIDER}
+    OPENROUTER_API_KEY: ${env:OPENROUTER_API_KEY, ssm:/prepvault/${self:provider.stage}/OPENROUTER_API_KEY}
+    OPENROUTER_MODEL: ${env:OPENROUTER_MODEL, ssm:/prepvault/${self:provider.stage}/OPENROUTER_MODEL, 'anthropic/claude-3-haiku'}
+    OLLAMA_BASE_URL: ${env:OLLAMA_BASE_URL, ssm:/prepvault/${self:provider.stage}/OLLAMA_BASE_URL, 'http://localhost:11434'}
+    OLLAMA_MODEL: ${env:OLLAMA_MODEL, ssm:/prepvault/${self:provider.stage}/OLLAMA_MODEL, 'llama3.1'}
+    LLM_MAX_TOKENS: ${env:LLM_MAX_TOKENS, ssm:/prepvault/${self:provider.stage}/LLM_MAX_TOKENS, '1024'}
+    LLM_TEMPERATURE: ${env:LLM_TEMPERATURE, ssm:/prepvault/${self:provider.stage}/LLM_TEMPERATURE, '0.2'}
   # ─── IAM permissions ───────────────────────────────────────────────────────
   iam:
     role:
@@ -74,7 +74,7 @@ provider:
 # ─── Functions ────────────────────────────────────────────────────────────────
 functions:
   api:
-    handler: src/lambda.api    # points to src/lambda.ts → export api
+    handler: dist/lambda.api    # points to src/lambda.ts → export api
     description: PrepVault API - questions, Twitter import, LLM categorization
     events:
       # Catch-all: proxy every path/method to Express
